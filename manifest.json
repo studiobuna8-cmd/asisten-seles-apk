@@ -1,0 +1,26 @@
+{
+  "name": "Asisten Seles Mobil",
+  "short_name": "Asisten Sales",
+  "description": "Asisten sales mobil sehari-hari: prospek, follow-up, simulasi cicilan, dan pipeline penjualan.",
+  "lang": "id",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f2fa",
+  "theme_color": "#0b2352",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
