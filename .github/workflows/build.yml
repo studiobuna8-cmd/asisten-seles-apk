@@ -30,6 +30,11 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Ambil ikon aplikasi
+        run: |
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          curl -L -o app/src/main/res/mipmap-xxxhdpi/ic_launcher.png https://sales.omniastore.web.id/icon-192.png
+
       - name: Buat Project WebView
         run: |
           mkdir -p app/src/main/java/com/seles/app
@@ -69,8 +74,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 3
-              versionName '1.0.2'
+              versionCode 4
+              versionName '1.0.3'
             }
             signingConfigs {
               release {
@@ -97,7 +102,7 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
-            <application android:label="Asisten Sales" android:theme="@android:style/Theme.Material.NoActionBar">
+            <application android:icon="@mipmap/ic_launcher" android:label="Asisten Sales" android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN" />
