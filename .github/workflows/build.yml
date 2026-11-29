@@ -20,24 +20,35 @@ jobs:
       - name: Buat Project WebView
         run: |
           mkdir -p app/src/main/java/com/seles/app
-          mkdir -p app/src/main/res/mipmap-xxxhdpi
-          mkdir -p app/src/main/res/values
           mkdir -p gradle/wrapper
 
           cat > settings.gradle <<'EOF'
+          pluginManagement {
+            repositories {
+              google()
+              mavenCentral()
+              gradlePluginPortal()
+            }
+          }
+          dependencyResolutionManagement {
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
           include ':app'
           EOF
 
           cat > build.gradle <<'EOF'
-          buildscript {
-            repositories { google(); mavenCentral() }
-            dependencies { classpath 'com.android.application:8.1.4' }
+          plugins {
+            id 'com.android.application' version '8.1.4' apply false
           }
-          allprojects { repositories { google(); mavenCentral() } }
           EOF
 
           cat > app/build.gradle <<'EOF'
-          apply plugin: 'com.android.application'
+          plugins {
+            id 'com.android.application'
+          }
           android {
             namespace 'com.seles.app'
             compileSdk 34
@@ -124,12 +135,9 @@ jobs:
 
       - name: Build APK
         run: |
-          cd app
-          chmod +x ../gradlew || true
-          curl -L -o ../gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
-          curl -L -o ../gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
-          chmod +x ../gradlew
-          cd ..
+          curl -L -o gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
+          curl -L -o gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
+          chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace
 
       - name: Upload APK
