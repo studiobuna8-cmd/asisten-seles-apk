@@ -1,1 +1,33 @@
-
+{
+  "packageId": "id.web.omniastore.sales.twa",
+  "host": "sales.omniastore.web.id",
+  "name": "Asisten Sales",
+  "launcherName": "Asisten Sales",
+  "display": "standalone",
+  "themeColor": "#0b2352",
+  "navigationColor": "#0b2352",
+  "navigationColorDark": "#0b2352",
+  "navigationDividerColor": "#0b2352",
+  "navigationDividerColorDark": "#0b2352",
+  "backgroundColor": "#f1f2fa",
+  "enableNotifications": false,
+  "startUrl": "/index.html",
+  "iconUrl": "https://sales.omniastore.web.id/icon-192.png",
+  "maskableIconUrl": "https://sales.omniastore.web.id/icon-192.png",
+  "webManifestUrl": "https://sales.omniastore.web.id/manifest.json",
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "orientation": "default",
+  "fallbackType": "customtabs",
+  "enableSiteSettingsShortcut": true,
+  "splashScreenFadeOutDuration": 300,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "shortcuts": [],
+  "features": {},
+  "minSdkVersion": 21,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "my-key-alias"
+  }
+}
