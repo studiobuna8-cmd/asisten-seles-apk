@@ -120,13 +120,12 @@ jobs:
           EOF
 
       - name: Buat Keystore
-        run: keytool -genkeypair -keystore seles.keystore -alias seles -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -d "CN=SELES, OU=SELES, O=SELES, L=Surabaya, ST=Jatim, C=ID"
+        run: keytool -genkeypair -keystore seles.keystore -alias seles -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=SELES, OU=SELES, O=SELES, L=Surabaya, ST=Jatim, C=ID"
 
       - name: Build APK
         run: |
           cd app
           chmod +x ../gradlew || true
-          # download gradle wrapper jar
           curl -L -o ../gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
           curl -L -o ../gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
           chmod +x ../gradlew
