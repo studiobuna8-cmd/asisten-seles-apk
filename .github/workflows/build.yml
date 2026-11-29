@@ -17,30 +17,124 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install Bubblewrap
-        run: npm install -g @bubblewrap/cli
-
-      - name: Siapkan keystore
+      - name: Buat Project WebView
         run: |
-          keytool -genkeypair -v -keystore android.keystore -alias android -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -d "CN=SELES, OU=SELES, O=SELES, L=Surabaya, ST=Jatim, C=ID"
+          mkdir -p app/src/main/java/com/seles/app
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          mkdir -p app/src/main/res/values
+          mkdir -p gradle/wrapper
 
-      - name: Siapkan konfigurasi Bubblewrap
-        run: |
-          bubblewrap init --manifest https://sales.omniastore.web.id/manifest.json --directory ./twa-project --packageId id.web.omniastore.sales.twa --name "SELES" --display standalone --themeColor "#0b2352" --backgroundColor "#0b2352" --startUrl "/index.html" --iconUrl "https://sales.omniastore.web.id/icon-192.png" --maskableIconUrl "https://sales.omniastore.web.id/icon-192.png" --splashScreenFadeOutDuration 300 --enableNotifications --keystorePath ../android.keystore --keystorePassword 123456 --keyAlias android --keyPassword 123456 --jdkPath $JAVA_HOME || true
-          ls -la twa-project || true
+          cat > settings.gradle <<'EOF'
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          buildscript {
+            repositories { google(); mavenCentral() }
+            dependencies { classpath 'com.android.application:8.1.4' }
+          }
+          allprojects { repositories { google(); mavenCentral() } }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          apply plugin: 'com.android.application'
+          android {
+            namespace 'com.seles.app'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'id.web.omniastore.sales.twa'
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
+            }
+            signingConfigs {
+              release {
+                storeFile file('../../seles.keystore')
+                storePassword '123456'
+                keyAlias 'seles'
+                keyPassword '123456'
+              }
+            }
+            buildTypes {
+              release {
+                signingConfig signingConfigs.release
+                minifyEnabled false
+              }
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+          dependencies {}
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application android:label="SELES" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:usesCleartextTraffic="true">
+              <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/seles/app/MainActivity.java <<'EOF'
+          package com.seles.app;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.webkit.WebSettings;
+          public class MainActivity extends Activity {
+            private WebView webView;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              webView = new WebView(this);
+              setContentView(webView);
+              WebSettings s = webView.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setDatabaseEnabled(true);
+              webView.setWebViewClient(new WebViewClient());
+              webView.loadUrl("https://sales.omniastore.web.id/");
+            }
+            @Override public void onBackPressed() {
+              if (webView.canGoBack()) webView.goBack();
+              else super.onBackPressed();
+            }
+          }
+          EOF
+
+          cat > gradle/wrapper/gradle-wrapper.properties <<'EOF'
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.2-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+      - name: Buat Keystore
+        run: keytool -genkeypair -keystore seles.keystore -alias seles -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -d "CN=SELES, OU=SELES, O=SELES, L=Surabaya, ST=Jatim, C=ID"
 
       - name: Build APK
         run: |
-          cd twa-project
-          bubblewrap build --skipPwaValidation || bubblewrap build
+          cd app
+          chmod +x ../gradlew || true
+          # download gradle wrapper jar
+          curl -L -o ../gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
+          curl -L -o ../gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
+          chmod +x ../gradlew
+          cd ..
+          ./gradlew :app:assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SELES-APK
-          path: twa-project/app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
