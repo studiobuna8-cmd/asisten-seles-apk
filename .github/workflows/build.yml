@@ -75,9 +75,9 @@ jobs:
             signingConfigs {
               release {
                 storeFile file('../seles.keystore')
-                storePassword '123456'
-                keyAlias 'seles'
-                keyPassword '123456'
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'my-key-alias'
+                keyPassword System.getenv('KEY_PASSWORD')
               }
             }
             buildTypes {
@@ -97,7 +97,7 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
-            <application android:label="SELES" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:usesCleartextTraffic="true">
+            <application android:label="Asisten Sales" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:usesCleartextTraffic="true">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN" />
@@ -143,22 +143,24 @@ jobs:
           zipStorePath=wrapper/dists
           EOF
 
-      - name: Buat Keystore
-        run: |
-          pwd
-          ls -la
-          keytool -genkeypair -keystore seles.keystore -alias seles -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=SELES, OU=SELES, O=SELES, L=Surabaya, ST=Jatim, C=ID"
-          ls -lh seles.keystore
+      - name: Siapkan keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > seles.keystore
 
       - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           curl -L -o gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
           curl -L -o gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
           chmod +x gradlew
           ./gradlew :app:assembleRelease --stacktrace
 
+      - name: Cek tanda tangan APK
+        run: $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SELES-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: asisten-sales-apk
+          path: app/build/outputs/apk/release/app-release.apk
