@@ -1,0 +1,5 @@
+android.keystore
+keystore_base64.txt
+sha256.txt
+*.apk
+*.aab
