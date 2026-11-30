@@ -164,4 +164,65 @@ $('#exportCsv').onclick=()=>{if(!leads.length){toast('Belum ada data');return}le
  },{passive:true});
 })();
 render();calc();
+</script>
+<style>
+#panduanAwal{position:fixed;inset:0;z-index:100;background:rgba(7,27,67,.92);display:flex;align-items:center;justify-content:center;padding:20px}
+.pa-card{background:#fff;border-radius:24px;padding:24px 20px;max-width:360px;width:100%;text-align:center;box-shadow:0 20px 40px rgba(0,0,0,.25)}
+.pa-ico{font-size:48px;margin-bottom:8px}
+.pa-card h3{margin:0 0 8px;font-size:19px;color:#0b2352}
+.pa-card p{margin:0 0 18px;font-size:14px;line-height:1.6;color:#4a5878}
+.pa-dots{display:flex;justify-content:center;gap:6px;margin-bottom:14px}
+.pa-dots span{width:8px;height:8px;border-radius:50%;background:#dfe4f1}
+.pa-dots span.on{background:#e0b84f;width:22px;border-radius:99px}
+.pa-btns{display:flex;gap:10px}
+.pa-btns button{flex:1;border:0;border-radius:14px;padding:12px;font-weight:800;font-size:14px;cursor:pointer}
+.pa-skip{background:#f3f5f9;color:#0b2352}
+.pa-next{background:linear-gradient(135deg,#10336f,#081d48);color:#fff}
+</style>
+<script>
+(function(){
+  var langkah=[
+    {ico:'👋',judul:'Selamat datang',isi:'Dashboard menampilkan ringkasan prospek aktif, follow-up hari ini, dan deal bulan ini.'},
+    {ico:'▦',judul:'Simulasi cicilan',isi:'Isi harga mobil, uang muka, tenor, dan bunga, lalu tekan Hitung Cicilan. Hasilnya bisa langsung dibagikan ke pelanggan lewat WhatsApp.'},
+    {ico:'＋',judul:'Tambah prospek',isi:'Tekan tombol + di tengah menu bawah. Atau dari hasil simulasi, tekan Buat prospek supaya data cicilan ikut tersimpan.'},
+    {ico:'◷',judul:'Follow-up',isi:'Daftar pelanggan yang harus dihubungi. Tekan Selesai follow-up untuk menjadwalkan ulang 3 hari lagi.'},
+    {ico:'◉',judul:'Profil',isi:'Isi nama dan nomor WhatsApp kamu. Keduanya dipakai di pesan yang dikirim ke pelanggan.'}
+  ];
+  var sudah=false;
+  try{ sudah=localStorage.getItem('asales-panduan-selesai')==='1'; }catch(e){}
+  if(sudah) return;
+
+  var i=0;
+  var wrap=document.createElement('div');
+  wrap.id='panduanAwal';
+  wrap.innerHTML='<div class="pa-card"><div class="pa-dots"></div><div class="pa-ico"></div><h3></h3><p></p><div class="pa-btns"><button class="pa-skip">Lewati</button><button class="pa-next">Lanjut</button></div></div>';
+  document.body.appendChild(wrap);
+
+  var dots=wrap.querySelector('.pa-dots'),ico=wrap.querySelector('.pa-ico'),judul=wrap.querySelector('h3'),isi=wrap.querySelector('p'),next=wrap.querySelector('.pa-next');
+
+  function render(){
+    var s=langkah[i];
+    dots.innerHTML='';
+    langkah.forEach(function(_,n){
+      var d=document.createElement('span');
+      if(n===i) d.className='on';
+      dots.appendChild(d);
+    });
+    ico.textContent=s.ico;
+    judul.textContent=s.judul;
+    isi.textContent=s.isi;
+    next.textContent=(i===langkah.length-1)?'Mulai':'Lanjut';
+  }
+
+  function tutup(){
+    try{ localStorage.setItem('asales-panduan-selesai','1'); }catch(e){}
+    wrap.remove();
+  }
+
+  wrap.querySelector('.pa-skip').onclick=tutup;
+  next.onclick=function(){
+    if(i<langkah.length-1){ i++; render(); } else { tutup(); }
+  };
+  render();
+})();
 </script></body></html>
