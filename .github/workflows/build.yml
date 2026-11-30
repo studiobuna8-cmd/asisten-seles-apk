@@ -76,8 +76,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 12
-              versionName '1.3.1'
+              versionCode 13
+              versionName '1.4.0'
             }
             signingConfigs {
               release {
@@ -347,6 +347,9 @@ jobs:
           package com.seles.app;
 
           import android.app.Activity;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
@@ -392,7 +395,6 @@ jobs:
             private SharedPreferences prefs;
             private WebView webView;
             private EditText namaInput;
-            private EditText keyInput;
             private TextView status;
             private ValueCallback<Uri[]> filePathCallback;
             private String tujuanTertunda;
@@ -444,6 +446,10 @@ jobs:
               webView.evaluateJavascript("if(window.bukaDari){bukaDari('" + t + "')}", null);
             }
 
+            private String androidId() {
+              return Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            }
+
             private void showAktivasi() {
               LinearLayout root = new LinearLayout(this);
               root.setOrientation(LinearLayout.VERTICAL);
@@ -459,6 +465,13 @@ jobs:
               judul.setGravity(Gravity.CENTER);
               root.addView(judul);
 
+              TextView info = new TextView(this);
+              info.setText("Isi nama lengkap, lalu tekan Minta aktivasi. Aplikasi akan terbuka setelah penjual menyetujui.");
+              info.setTextColor(Color.parseColor("#758196"));
+              info.setGravity(Gravity.CENTER);
+              info.setPadding(0, 16, 0, 16);
+              root.addView(info);
+
               namaInput = new EditText(this);
               namaInput.setHint("Nama lengkap");
               namaInput.setSingleLine(true);
@@ -466,18 +479,9 @@ jobs:
               namaInput.setHintTextColor(Color.parseColor("#758196"));
               root.addView(namaInput);
 
-              keyInput = new EditText(this);
-              keyInput.setHint("Masukkan kode lisensi");
-              keyInput.setSingleLine(true);
-              keyInput.setTextColor(Color.parseColor("#0B2352"));
-              keyInput.setHintTextColor(Color.parseColor("#758196"));
-              root.addView(keyInput);
-
               Button tombol = new Button(this);
-              tombol.setText("Aktifkan");
-              tombol.setOnClickListener(v -> aktifkan(
-                  keyInput.getText().toString().trim(),
-                  namaInput.getText().toString().trim()));
+              tombol.setText("Minta aktivasi");
+              tombol.setOnClickListener(v -> aktifkan(namaInput.getText().toString().trim()));
               root.addView(tombol);
 
               status = new TextView(this);
@@ -485,20 +489,32 @@ jobs:
               status.setTextColor(Color.parseColor("#B95043"));
               root.addView(status);
 
+              TextView idInfo = new TextView(this);
+              idInfo.setText("ID perangkat: " + androidId());
+              idInfo.setTextSize(12);
+              idInfo.setTextColor(Color.parseColor("#758196"));
+              idInfo.setGravity(Gravity.CENTER);
+              idInfo.setTextIsSelectable(true);
+              idInfo.setPadding(0, 32, 0, 8);
+              root.addView(idInfo);
+
+              Button salin = new Button(this);
+              salin.setText("Salin ID perangkat");
+              salin.setOnClickListener(v -> salinId());
+              root.addView(salin);
+
               setContentView(root);
             }
 
-            private String androidId() {
-              return Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            private void salinId() {
+              ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+              cm.setPrimaryClip(ClipData.newPlainText("ID perangkat", androidId()));
+              status.setText("ID perangkat sudah disalin");
             }
 
-            private void aktifkan(String key, String nama) {
+            private void aktifkan(String nama) {
               if (nama.isEmpty()) {
                 status.setText("Nama lengkap belum diisi");
-                return;
-              }
-              if (key.isEmpty()) {
-                status.setText("Kode lisensi belum diisi");
                 return;
               }
               status.setText("Mengirim permintaan...");
@@ -507,21 +523,20 @@ jobs:
                 try {
                   JSONObject body = new JSONObject();
                   body.put("action", "request");
-                  body.put("key", key);
                   body.put("nama", nama);
                   body.put("device", device);
                   JSONObject res = panggilServer(body.toString());
                   boolean ok = res.optBoolean("ok", false);
                   String st = res.optString("status", "");
                   String id = res.optString("id", "");
-                  String pesan = res.optString("message", "Kode lisensi tidak valid");
+                  String pesan = res.optString("message", "Permintaan gagal dikirim");
                   ui.post(() -> {
                     if (!ok) status.setText(pesan);
                     else if ("approved".equals(st)) aktivasiSelesai();
                     else mulaiTunggu(id);
                   });
                 } catch (Exception e) {
-                  ui.post(() -> status.setText("Gagal: " + e.toString()));
+                  ui.post(() -> status.setText("Gagal terhubung. Periksa internet lalu coba lagi."));
                 }
               }).start();
             }
