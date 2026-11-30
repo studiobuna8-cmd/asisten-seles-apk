@@ -74,8 +74,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 6
-              versionName '1.0.5'
+              versionCode 7
+              versionName '1.0.6'
             }
             signingConfigs {
               release {
@@ -102,7 +102,7 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
-            <application android:icon="@mipmap/ic_launcher" android:label="Asisten Sales" android:theme="@android:style/Theme.Material.NoActionBar">
+            <application android:icon="@mipmap/ic_launcher" android:label="Asisten Sales" android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN" />
@@ -188,6 +188,8 @@ jobs:
               keyInput = new EditText(this);
               keyInput.setHint("Masukkan kode lisensi");
               keyInput.setSingleLine(true);
+              keyInput.setTextColor(Color.parseColor("#0B2352"));
+              keyInput.setHintTextColor(Color.parseColor("#758196"));
               root.addView(keyInput);
 
               Button tombol = new Button(this);
@@ -197,6 +199,7 @@ jobs:
 
               status = new TextView(this);
               status.setGravity(Gravity.CENTER);
+              status.setTextColor(Color.parseColor("#B95043"));
               root.addView(status);
 
               setContentView(root);
@@ -226,7 +229,7 @@ jobs:
                     }
                   });
                 } catch (Exception e) {
-                  ui.post(() -> status.setText("Gagal terhubung. Periksa internet lalu coba lagi."));
+                  ui.post(() -> status.setText("Gagal: " + e.toString()));
                 }
               }).start();
             }
