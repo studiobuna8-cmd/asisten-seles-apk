@@ -38,6 +38,8 @@ jobs:
       - name: Buat Project WebView
         run: |
           mkdir -p app/src/main/java/com/seles/app
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
           mkdir -p gradle/wrapper
 
           cat > settings.gradle <<'EOF'
@@ -74,8 +76,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 8
-              versionName '1.1.0'
+              versionCode 10
+              versionName '1.2.1'
             }
             signingConfigs {
               release {
@@ -105,11 +107,12 @@ jobs:
             <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
             <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
             <application android:icon="@mipmap/ic_launcher" android:label="Asisten Sales" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-              <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN" />
                   <category android:name="android.intent.category.LAUNCHER" />
                 </intent-filter>
+                <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
               </activity>
               <receiver android:name=".ReminderReceiver" android:exported="false" />
               <receiver android:name=".BootReceiver" android:exported="true">
@@ -119,6 +122,59 @@ jobs:
               </receiver>
             </application>
           </manifest>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+            <string name="shortcut_follow">Follow-up</string>
+            <string name="shortcut_follow_long">Follow-up hari ini</string>
+            <string name="shortcut_tambah">Tambah prospek</string>
+            <string name="shortcut_simulasi">Simulasi cicilan</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/xml/shortcuts.xml <<'EOF'
+          <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+            <shortcut
+              android:shortcutId="follow"
+              android:enabled="true"
+              android:icon="@mipmap/ic_launcher"
+              android:shortcutShortLabel="@string/shortcut_follow"
+              android:shortcutLongLabel="@string/shortcut_follow_long">
+              <intent
+                android:action="com.seles.app.SHORTCUT"
+                android:targetPackage="id.web.omniastore.sales.twa"
+                android:targetClass="com.seles.app.MainActivity">
+                <extra android:name="tujuan" android:value="follow" />
+              </intent>
+            </shortcut>
+            <shortcut
+              android:shortcutId="tambah"
+              android:enabled="true"
+              android:icon="@mipmap/ic_launcher"
+              android:shortcutShortLabel="@string/shortcut_tambah"
+              android:shortcutLongLabel="@string/shortcut_tambah">
+              <intent
+                android:action="com.seles.app.SHORTCUT"
+                android:targetPackage="id.web.omniastore.sales.twa"
+                android:targetClass="com.seles.app.MainActivity">
+                <extra android:name="tujuan" android:value="tambah" />
+              </intent>
+            </shortcut>
+            <shortcut
+              android:shortcutId="simulasi"
+              android:enabled="true"
+              android:icon="@mipmap/ic_launcher"
+              android:shortcutShortLabel="@string/shortcut_simulasi"
+              android:shortcutLongLabel="@string/shortcut_simulasi">
+              <intent
+                android:action="com.seles.app.SHORTCUT"
+                android:targetPackage="id.web.omniastore.sales.twa"
+                android:targetClass="com.seles.app.MainActivity">
+                <extra android:name="tujuan" android:value="simulasi" />
+              </intent>
+            </shortcut>
+          </shortcuts>
           EOF
 
           cat > app/src/main/java/com/seles/app/Reminder.java <<'EOF'
@@ -336,6 +392,7 @@ jobs:
             private EditText keyInput;
             private TextView status;
             private ValueCallback<Uri[]> filePathCallback;
+            private String tujuanTertunda;
 
             @Override
             protected void onCreate(Bundle b) {
@@ -344,6 +401,7 @@ jobs:
               w.setStatusBarColor(Color.parseColor("#0B2352"));
               w.setNavigationBarColor(Color.parseColor("#0B2352"));
               prefs = getSharedPreferences("lisensi", MODE_PRIVATE);
+              tujuanTertunda = getIntent().getStringExtra("tujuan");
               if (Build.VERSION.SDK_INT >= 33
                   && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, NOTIF_REQUEST);
@@ -355,189 +413,27 @@ jobs:
               }
             }
 
+            @Override
+            protected void onNewIntent(Intent intent) {
+              super.onNewIntent(intent);
+              String t = intent.getStringExtra("tujuan");
+              if (t != null) {
+                tujuanTertunda = t;
+                kirimTujuan();
+              }
+            }
+
+            private void kirimTujuan() {
+              if (tujuanTertunda == null || webView == null) return;
+              String t = tujuanTertunda;
+              tujuanTertunda = null;
+              if (!t.matches("[a-z]+")) return;
+              webView.evaluateJavascript("if(window.bukaDari){bukaDari('" + t + "')}", null);
+            }
+
             private void showAktivasi() {
               LinearLayout root = new LinearLayout(this);
               root.setOrientation(LinearLayout.VERTICAL);
               root.setGravity(Gravity.CENTER);
               root.setBackgroundColor(Color.parseColor("#F1F2FA"));
-              int pad = (int) (24 * getResources().getDisplayMetrics().density);
-              root.setPadding(pad, pad, pad, pad);
-
-              TextView judul = new TextView(this);
-              judul.setText("Aktivasi Asisten Sales");
-              judul.setTextSize(20);
-              judul.setTextColor(Color.parseColor("#0B2352"));
-              judul.setGravity(Gravity.CENTER);
-              root.addView(judul);
-
-              keyInput = new EditText(this);
-              keyInput.setHint("Masukkan kode lisensi");
-              keyInput.setSingleLine(true);
-              keyInput.setTextColor(Color.parseColor("#0B2352"));
-              keyInput.setHintTextColor(Color.parseColor("#758196"));
-              root.addView(keyInput);
-
-              Button tombol = new Button(this);
-              tombol.setText("Aktifkan");
-              tombol.setOnClickListener(v -> aktifkan(keyInput.getText().toString().trim()));
-              root.addView(tombol);
-
-              status = new TextView(this);
-              status.setGravity(Gravity.CENTER);
-              status.setTextColor(Color.parseColor("#B95043"));
-              root.addView(status);
-
-              setContentView(root);
-            }
-
-            private void aktifkan(String key) {
-              if (key.isEmpty()) {
-                status.setText("Kode lisensi belum diisi");
-                return;
-              }
-              status.setText("Memeriksa lisensi...");
-              final String device = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
-              new Thread(() -> {
-                try {
-                  JSONObject body = new JSONObject();
-                  body.put("p_key", key);
-                  body.put("p_device", device);
-                  JSONObject res = panggilServer(body.toString());
-                  boolean ok = res.optBoolean("ok", false);
-                  String pesan = res.optString("message", "Kode lisensi tidak valid");
-                  ui.post(() -> {
-                    if (ok) {
-                      prefs.edit().putBoolean("aktif", true).apply();
-                      showWeb();
-                    } else {
-                      status.setText(pesan);
-                    }
-                  });
-                } catch (Exception e) {
-                  ui.post(() -> status.setText("Gagal: " + e.toString()));
-                }
-              }).start();
-            }
-
-            private JSONObject panggilServer(String json) throws Exception {
-              HttpURLConnection c = (HttpURLConnection) new URL(SUPABASE_URL).openConnection();
-              c.setRequestMethod("POST");
-              c.setDoOutput(true);
-              c.setConnectTimeout(15000);
-              c.setReadTimeout(15000);
-              c.setRequestProperty("Content-Type", "application/json");
-              c.setRequestProperty("apikey", SUPABASE_KEY);
-              c.setRequestProperty("Authorization", "Bearer " + SUPABASE_KEY);
-              try (OutputStream os = c.getOutputStream()) {
-                os.write(json.getBytes("UTF-8"));
-              }
-              InputStream is = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream();
-              StringBuilder sb = new StringBuilder();
-              try (BufferedReader r = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-              }
-              return new JSONObject(sb.toString());
-            }
-
-            public class Jembatan {
-              @JavascriptInterface
-              public void setReminders(String json) {
-                Reminder.simpan(getApplicationContext(), json);
-              }
-            }
-
-            private void showWeb() {
-              webView = new WebView(this);
-              setContentView(webView);
-              WebSettings s = webView.getSettings();
-              s.setJavaScriptEnabled(true);
-              s.setDomStorageEnabled(true);
-              s.setDatabaseEnabled(true);
-              webView.addJavascriptInterface(new Jembatan(), "AndroidReminder");
-              webView.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                  Uri u = request.getUrl();
-                  if (HOST_WEB.equals(u.getHost())) return false;
-                  try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, u));
-                  } catch (Exception e) {
-                    // tidak ada aplikasi yang bisa membuka tautan ini
-                  }
-                  return true;
-                }
-              });
-              webView.setWebChromeClient(new WebChromeClient() {
-                @Override
-                public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
-                  if (filePathCallback != null) filePathCallback.onReceiveValue(null);
-                  filePathCallback = callback;
-                  try {
-                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
-                  } catch (Exception e) {
-                    filePathCallback = null;
-                    return false;
-                  }
-                  return true;
-                }
-              });
-              webView.loadUrl(URL_WEB);
-            }
-
-            @Override
-            protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-              super.onActivityResult(requestCode, resultCode, data);
-              if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
-                Uri[] hasil = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-                filePathCallback.onReceiveValue(hasil);
-                filePathCallback = null;
-              }
-            }
-
-            @Override
-            public void onBackPressed() {
-              if (webView != null && webView.canGoBack()) webView.goBack();
-              else super.onBackPressed();
-            }
-          }
-          EOF
-
-          cat > gradle/wrapper/gradle-wrapper.properties <<'EOF'
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.2-bin.zip
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
-
-      - name: Isi konfigurasi Supabase
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-        run: |
-          F=app/src/main/java/com/seles/app/MainActivity.java
-          sed -i '/Authorization/d' $F
-          sed -i "s|__SUPABASE_URL__|$SUPABASE_URL|; s|__SUPABASE_KEY__|$SUPABASE_KEY|" $F
-
-      - name: Siapkan keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > seles.keystore
-
-      - name: Build APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          curl -L -o gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
-          curl -L -o gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
-          chmod +x gradlew
-          ./gradlew :app:assembleRelease --stacktrace
-
-      - name: Cek tanda tangan APK
-        run: $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: asisten-sales-apk
-          path: app/build/outputs/apk/release/app-release.apk
+              int pad = (int) (24 * getResources().getDisplayMetrics().densit
