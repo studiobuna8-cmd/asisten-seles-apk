@@ -76,8 +76,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 10
-              versionName '1.2.1'
+              versionCode 12
+              versionName '1.3.1'
             }
             signingConfigs {
               release {
@@ -385,10 +385,13 @@ jobs:
             private static final String URL_WEB = "https://sales.omniastore.web.id/";
             private static final int FILE_CHOOSER_REQUEST = 1001;
             private static final int NOTIF_REQUEST = 2001;
+            private static final long POLL_MS = 5000;
 
             private final Handler ui = new Handler(Looper.getMainLooper());
+            private final Runnable pollRunnable = () -> cekStatus();
             private SharedPreferences prefs;
             private WebView webView;
+            private EditText namaInput;
             private EditText keyInput;
             private TextView status;
             private ValueCallback<Uri[]> filePathCallback;
@@ -410,7 +413,17 @@ jobs:
                 showWeb();
               } else {
                 showAktivasi();
+                if (prefs.contains("reqId")) {
+                  status.setText("Menunggu persetujuan dari penjual...");
+                  ui.postDelayed(pollRunnable, POLL_MS);
+                }
               }
+            }
+
+            @Override
+            protected void onDestroy() {
+              ui.removeCallbacks(pollRunnable);
+              super.onDestroy();
             }
 
             @Override
@@ -436,4 +449,250 @@ jobs:
               root.setOrientation(LinearLayout.VERTICAL);
               root.setGravity(Gravity.CENTER);
               root.setBackgroundColor(Color.parseColor("#F1F2FA"));
-              int pad = (int) (24 * getResources().getDisplayMetrics().densit
+              int pad = (int) (24 * getResources().getDisplayMetrics().density);
+              root.setPadding(pad, pad, pad, pad);
+
+              TextView judul = new TextView(this);
+              judul.setText("Aktivasi Asisten Sales");
+              judul.setTextSize(20);
+              judul.setTextColor(Color.parseColor("#0B2352"));
+              judul.setGravity(Gravity.CENTER);
+              root.addView(judul);
+
+              namaInput = new EditText(this);
+              namaInput.setHint("Nama lengkap");
+              namaInput.setSingleLine(true);
+              namaInput.setTextColor(Color.parseColor("#0B2352"));
+              namaInput.setHintTextColor(Color.parseColor("#758196"));
+              root.addView(namaInput);
+
+              keyInput = new EditText(this);
+              keyInput.setHint("Masukkan kode lisensi");
+              keyInput.setSingleLine(true);
+              keyInput.setTextColor(Color.parseColor("#0B2352"));
+              keyInput.setHintTextColor(Color.parseColor("#758196"));
+              root.addView(keyInput);
+
+              Button tombol = new Button(this);
+              tombol.setText("Aktifkan");
+              tombol.setOnClickListener(v -> aktifkan(
+                  keyInput.getText().toString().trim(),
+                  namaInput.getText().toString().trim()));
+              root.addView(tombol);
+
+              status = new TextView(this);
+              status.setGravity(Gravity.CENTER);
+              status.setTextColor(Color.parseColor("#B95043"));
+              root.addView(status);
+
+              setContentView(root);
+            }
+
+            private String androidId() {
+              return Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            }
+
+            private void aktifkan(String key, String nama) {
+              if (nama.isEmpty()) {
+                status.setText("Nama lengkap belum diisi");
+                return;
+              }
+              if (key.isEmpty()) {
+                status.setText("Kode lisensi belum diisi");
+                return;
+              }
+              status.setText("Mengirim permintaan...");
+              final String device = androidId();
+              new Thread(() -> {
+                try {
+                  JSONObject body = new JSONObject();
+                  body.put("action", "request");
+                  body.put("key", key);
+                  body.put("nama", nama);
+                  body.put("device", device);
+                  JSONObject res = panggilServer(body.toString());
+                  boolean ok = res.optBoolean("ok", false);
+                  String st = res.optString("status", "");
+                  String id = res.optString("id", "");
+                  String pesan = res.optString("message", "Kode lisensi tidak valid");
+                  ui.post(() -> {
+                    if (!ok) status.setText(pesan);
+                    else if ("approved".equals(st)) aktivasiSelesai();
+                    else mulaiTunggu(id);
+                  });
+                } catch (Exception e) {
+                  ui.post(() -> status.setText("Gagal: " + e.toString()));
+                }
+              }).start();
+            }
+
+            private void mulaiTunggu(String id) {
+              prefs.edit().putString("reqId", id).apply();
+              status.setText("Menunggu persetujuan dari penjual...");
+              ui.removeCallbacks(pollRunnable);
+              ui.postDelayed(pollRunnable, POLL_MS);
+            }
+
+            private void aktivasiSelesai() {
+              prefs.edit().remove("reqId").putBoolean("aktif", true).apply();
+              ui.removeCallbacks(pollRunnable);
+              showWeb();
+            }
+
+            private void cekStatus() {
+              String id = prefs.getString("reqId", null);
+              if (id == null) return;
+              final String device = androidId();
+              new Thread(() -> {
+                try {
+                  JSONObject body = new JSONObject();
+                  body.put("action", "status");
+                  body.put("id", id);
+                  body.put("device", device);
+                  JSONObject res = panggilServer(body.toString());
+                  String st = res.optString("status", "");
+                  ui.post(() -> {
+                    if ("approved".equals(st)) {
+                      aktivasiSelesai();
+                    } else if ("rejected".equals(st)) {
+                      prefs.edit().remove("reqId").apply();
+                      showAktivasi();
+                      status.setText("Permintaan ditolak. Hubungi penjual.");
+                    } else {
+                      ui.postDelayed(pollRunnable, POLL_MS);
+                    }
+                  });
+                } catch (Exception e) {
+                  ui.post(() -> ui.postDelayed(pollRunnable, POLL_MS));
+                }
+              }).start();
+            }
+
+            private JSONObject panggilServer(String json) throws Exception {
+              HttpURLConnection c = (HttpURLConnection) new URL(SUPABASE_URL).openConnection();
+              c.setRequestMethod("POST");
+              c.setDoOutput(true);
+              c.setConnectTimeout(15000);
+              c.setReadTimeout(15000);
+              c.setRequestProperty("Content-Type", "application/json");
+              c.setRequestProperty("apikey", SUPABASE_KEY);
+              c.setRequestProperty("Authorization", "Bearer " + SUPABASE_KEY);
+              try (OutputStream os = c.getOutputStream()) {
+                os.write(json.getBytes("UTF-8"));
+              }
+              InputStream is = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream();
+              StringBuilder sb = new StringBuilder();
+              try (BufferedReader r = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+              }
+              return new JSONObject(sb.toString());
+            }
+
+            public class Jembatan {
+              @JavascriptInterface
+              public void setReminders(String json) {
+                Reminder.simpan(getApplicationContext(), json);
+              }
+            }
+
+            private void showWeb() {
+              webView = new WebView(this);
+              setContentView(webView);
+              WebSettings s = webView.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setDatabaseEnabled(true);
+              webView.addJavascriptInterface(new Jembatan(), "AndroidReminder");
+              webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                  Uri u = request.getUrl();
+                  if (HOST_WEB.equals(u.getHost())) return false;
+                  try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                  } catch (Exception e) {
+                    // tidak ada aplikasi yang bisa membuka tautan ini
+                  }
+                  return true;
+                }
+
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                  super.onPageFinished(view, url);
+                  kirimTujuan();
+                }
+              });
+              webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
+                  if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                  filePathCallback = callback;
+                  try {
+                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
+                  } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                  }
+                  return true;
+                }
+              });
+              webView.loadUrl(URL_WEB);
+            }
+
+            @Override
+            protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+              super.onActivityResult(requestCode, resultCode, data);
+              if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
+                Uri[] hasil = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                filePathCallback.onReceiveValue(hasil);
+                filePathCallback = null;
+              }
+            }
+
+            @Override
+            public void onBackPressed() {
+              if (webView != null && webView.canGoBack()) webView.goBack();
+              else super.onBackPressed();
+            }
+          }
+          EOF
+
+          cat > gradle/wrapper/gradle-wrapper.properties <<'EOF'
+          distributionBase=GRADLE_USER_HOME
+          distributionPath=wrapper/dists
+          distributionUrl=https\://services.gradle.org/distributions/gradle-8.2-bin.zip
+          zipStoreBase=GRADLE_USER_HOME
+          zipStorePath=wrapper/dists
+          EOF
+
+      - name: Isi konfigurasi Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          F=app/src/main/java/com/seles/app/MainActivity.java
+          sed -i '/Authorization/d' $F
+          sed -i "s|__SUPABASE_URL__|$SUPABASE_URL|; s|__SUPABASE_KEY__|$SUPABASE_KEY|" $F
+
+      - name: Siapkan keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > seles.keystore
+
+      - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          curl -L -o gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradle/wrapper/gradle-wrapper.jar
+          curl -L -o gradlew https://raw.githubusercontent.com/gradle/gradle/v8.2.0/gradlew
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Cek tanda tangan APK
+        run: $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: asisten-sales-apk
+          path: app/build/outputs/apk/release/app-release.apk
