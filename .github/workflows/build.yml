@@ -74,8 +74,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 7
-              versionName '1.0.6'
+              versionCode 8
+              versionName '1.1.0'
             }
             signingConfigs {
               release {
@@ -102,6 +102,8 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
             <application android:icon="@mipmap/ic_launcher" android:label="Asisten Sales" android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
                 <intent-filter>
@@ -109,8 +111,180 @@ jobs:
                   <category android:name="android.intent.category.LAUNCHER" />
                 </intent-filter>
               </activity>
+              <receiver android:name=".ReminderReceiver" android:exported="false" />
+              <receiver android:name=".BootReceiver" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.BOOT_COMPLETED" />
+                </intent-filter>
+              </receiver>
             </application>
           </manifest>
+          EOF
+
+          cat > app/src/main/java/com/seles/app/Reminder.java <<'EOF'
+          package com.seles.app;
+
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.text.SimpleDateFormat;
+          import java.util.Calendar;
+          import java.util.Locale;
+
+          public class Reminder {
+            private static final String PREFS = "pengingat";
+            private static final String KEY_JSON = "json";
+
+            static void simpan(Context ctx, String json) {
+              batalkanSemua(ctx);
+              ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_JSON, json).apply();
+              jadwalkanSemua(ctx);
+            }
+
+            static void jadwalkanSemua(Context ctx) {
+              String json = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_JSON, "[]");
+              AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+              try {
+                JSONArray daftar = new JSONArray(json);
+                Calendar sekarang = Calendar.getInstance();
+                for (int i = 0; i < daftar.length(); i++) {
+                  JSONObject p = daftar.getJSONObject(i);
+                  String id = p.optString("id", "");
+                  String tanggal = p.optString("next", "");
+                  if (id.isEmpty() || tanggal.isEmpty()) continue;
+
+                  Calendar jadwal = Calendar.getInstance();
+                  try {
+                    jadwal.setTime(new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(tanggal));
+                  } catch (Exception e) {
+                    continue;
+                  }
+                  jadwal.set(Calendar.HOUR_OF_DAY, 8);
+                  jadwal.set(Calendar.MINUTE, 0);
+                  jadwal.set(Calendar.SECOND, 0);
+                  jadwal.set(Calendar.MILLISECOND, 0);
+
+                  Intent intent = new Intent(ctx, ReminderReceiver.class);
+                  intent.putExtra("id", id);
+                  intent.putExtra("nama", p.optString("name", ""));
+                  intent.putExtra("mobil", p.optString("car", ""));
+                  PendingIntent pi = PendingIntent.getBroadcast(ctx, kodeRequest(id), intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+                  if (jadwal.before(sekarang)) {
+                    Calendar besok = Calendar.getInstance();
+                    besok.set(Calendar.HOUR_OF_DAY, 8);
+                    besok.set(Calendar.MINUTE, 0);
+                    besok.set(Calendar.SECOND, 0);
+                    besok.set(Calendar.MILLISECOND, 0);
+                    if (!besok.after(sekarang)) besok.add(Calendar.DAY_OF_MONTH, 1);
+                    am.setInexactRepeating(AlarmManager.RTC_WAKEUP, besok.getTimeInMillis(), AlarmManager.INTERVAL_DAY, pi);
+                  } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, jadwal.getTimeInMillis(), pi);
+                  }
+                }
+              } catch (Exception e) {
+                // data pengingat kosong atau rusak: dilewati
+              }
+            }
+
+            static void batalkanSemua(Context ctx) {
+              String json = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_JSON, "[]");
+              AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+              try {
+                JSONArray daftar = new JSONArray(json);
+                for (int i = 0; i < daftar.length(); i++) {
+                  String id = daftar.getJSONObject(i).optString("id", "");
+                  if (id.isEmpty()) continue;
+                  PendingIntent pi = PendingIntent.getBroadcast(ctx, kodeRequest(id),
+                      new Intent(ctx, ReminderReceiver.class),
+                      PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+                  if (pi != null) {
+                    am.cancel(pi);
+                    pi.cancel();
+                  }
+                }
+              } catch (Exception e) {
+                // tidak ada pengingat lama
+              }
+            }
+
+            private static int kodeRequest(String id) {
+              return id.hashCode();
+            }
+          }
+          EOF
+
+          cat > app/src/main/java/com/seles/app/ReminderReceiver.java <<'EOF'
+          package com.seles.app;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+
+          public class ReminderReceiver extends BroadcastReceiver {
+            private static final String CHANNEL = "followup";
+
+            @Override
+            public void onReceive(Context ctx, Intent intent) {
+              String id = intent.getStringExtra("id");
+              String nama = intent.getStringExtra("nama");
+              String mobil = intent.getStringExtra("mobil");
+              if (nama == null || nama.isEmpty()) nama = "Pelanggan";
+
+              NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+              if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL, "Follow-up", NotificationManager.IMPORTANCE_DEFAULT);
+                ch.setDescription("Pengingat jadwal follow-up pelanggan");
+                nm.createNotificationChannel(ch);
+              }
+
+              Intent buka = new Intent(ctx, MainActivity.class);
+              buka.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+              PendingIntent pi = PendingIntent.getActivity(ctx, 0, buka,
+                  PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+              Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                  ? new Notification.Builder(ctx, CHANNEL)
+                  : new Notification.Builder(ctx);
+              nb.setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Follow-up: " + nama)
+                .setContentText(mobil == null || mobil.isEmpty()
+                    ? "Hubungi pelanggan hari ini"
+                    : "Mobil: " + mobil + " - hubungi hari ini")
+                .setContentIntent(pi)
+                .setAutoCancel(true);
+
+              int notifId = (id == null || id.isEmpty()) ? 1 : id.hashCode();
+              nm.notify(notifId, nb.build());
+            }
+          }
+          EOF
+
+          cat > app/src/main/java/com/seles/app/BootReceiver.java <<'EOF'
+          package com.seles.app;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          public class BootReceiver extends BroadcastReceiver {
+            @Override
+            public void onReceive(Context ctx, Intent intent) {
+              if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+                Reminder.jadwalkanSemua(ctx);
+              }
+            }
+          }
           EOF
 
           cat > app/src/main/java/com/seles/app/MainActivity.java <<'EOF'
@@ -119,16 +293,20 @@ jobs:
           import android.app.Activity;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
           import android.graphics.Color;
           import android.net.Uri;
+          import android.os.Build;
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
           import android.provider.Settings;
           import android.view.Gravity;
           import android.view.Window;
+          import android.webkit.JavascriptInterface;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -147,7 +325,10 @@ jobs:
           public class MainActivity extends Activity {
             private static final String SUPABASE_URL = "__SUPABASE_URL__";
             private static final String SUPABASE_KEY = "__SUPABASE_KEY__";
+            private static final String HOST_WEB = "sales.omniastore.web.id";
+            private static final String URL_WEB = "https://sales.omniastore.web.id/";
             private static final int FILE_CHOOSER_REQUEST = 1001;
+            private static final int NOTIF_REQUEST = 2001;
 
             private final Handler ui = new Handler(Looper.getMainLooper());
             private SharedPreferences prefs;
@@ -163,6 +344,10 @@ jobs:
               w.setStatusBarColor(Color.parseColor("#0B2352"));
               w.setNavigationBarColor(Color.parseColor("#0B2352"));
               prefs = getSharedPreferences("lisensi", MODE_PRIVATE);
+              if (Build.VERSION.SDK_INT >= 33
+                  && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, NOTIF_REQUEST);
+              }
               if (prefs.getBoolean("aktif", false)) {
                 showWeb();
               } else {
@@ -255,6 +440,13 @@ jobs:
               return new JSONObject(sb.toString());
             }
 
+            public class Jembatan {
+              @JavascriptInterface
+              public void setReminders(String json) {
+                Reminder.simpan(getApplicationContext(), json);
+              }
+            }
+
             private void showWeb() {
               webView = new WebView(this);
               setContentView(webView);
@@ -262,7 +454,20 @@ jobs:
               s.setJavaScriptEnabled(true);
               s.setDomStorageEnabled(true);
               s.setDatabaseEnabled(true);
-              webView.setWebViewClient(new WebViewClient());
+              webView.addJavascriptInterface(new Jembatan(), "AndroidReminder");
+              webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                  Uri u = request.getUrl();
+                  if (HOST_WEB.equals(u.getHost())) return false;
+                  try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                  } catch (Exception e) {
+                    // tidak ada aplikasi yang bisa membuka tautan ini
+                  }
+                  return true;
+                }
+              });
               webView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params) {
@@ -277,7 +482,7 @@ jobs:
                   return true;
                 }
               });
-              webView.loadUrl("https://sales.omniastore.web.id/");
+              webView.loadUrl(URL_WEB);
             }
 
             @Override
