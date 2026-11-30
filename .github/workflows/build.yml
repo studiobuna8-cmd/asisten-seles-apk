@@ -74,8 +74,8 @@ jobs:
               applicationId 'id.web.omniastore.sales.twa'
               minSdk 24
               targetSdk 34
-              versionCode 4
-              versionName '1.0.3'
+              versionCode 6
+              versionName '1.0.5'
             }
             signingConfigs {
               release {
@@ -308,7 +308,9 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: |
-          sed -i "s|__SUPABASE_URL__|$SUPABASE_URL|; s|__SUPABASE_KEY__|$SUPABASE_KEY|" app/src/main/java/com/seles/app/MainActivity.java
+          F=app/src/main/java/com/seles/app/MainActivity.java
+          sed -i '/Authorization/d' $F
+          sed -i "s|__SUPABASE_URL__|$SUPABASE_URL|; s|__SUPABASE_KEY__|$SUPABASE_KEY|" $F
 
       - name: Siapkan keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > seles.keystore
