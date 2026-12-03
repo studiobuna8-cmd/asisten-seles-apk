@@ -235,4 +235,188 @@ function syncReminder(){
   }catch(e){}
 }
 window.addEventListener('load',syncReminder);
-</script></body></html>
+</script><script id="patch-simulasi-asuransi">
+(function(){
+  /* ===== Tabel rate asuransi (persen per tahun, kolom 1-5 = tahun ke-1 sampai 5) ===== */
+  var BANDS=[125000000,156250000,178571428,200000000,250000000];
+  var RATE={
+    full:[[3.15,5.670,8.190,10.395,12.600],[2.78,5.300,7.820,10.025,12.230],[2.78,5.004,7.228,9.433,11.638],[2.78,5.004,7.228,9.174,11.120],[2.34,4.564,6.788,8.734,10.680]],
+    k1:[[null,3.886,4.622,5.266,5.910],[null,3.516,4.252,4.896,5.540],[null,3.468,4.156,4.800,5.444],[null,3.468,4.156,4.758,5.360],[null,3.028,3.716,4.318,4.920]],
+    k2:[[null,null,6.406,7.050,7.694],[null,null,6.036,6.680,7.324],[null,null,5.692,6.336,6.980],[null,null,5.692,6.294,6.896],[null,null,5.252,5.854,6.456]],
+    k3:[[null,null,null,8.834,9.478],[null,null,null,8.464,9.108],[null,null,null,7.872,8.516],[null,null,null,7.830,8.432],[null,null,null,7.390,7.992]],
+    k4:[[null,null,null,null,11.039],[null,null,null,null,10.669],[null,null,null,null,10.077],[null,null,null,null,9.776],[null,null,null,null,9.336]],
+    tlo:[[0.92,1.656,2.392,3.036,3.680],[0.86,1.596,2.332,2.976,3.620],[0.86,1.548,2.236,2.880,3.524],[0.86,1.548,2.236,2.838,3.440],[0.84,1.528,2.216,2.818,3.420]]
+  };
+  var PICKUP=[1.24,2.232,3.224,4.092];
+  var JENIS={full:'Full AR',k1:'Kombinasi AR 1 tahun',k2:'Kombinasi AR 2 tahun',k3:'Kombinasi AR 3 tahun',k4:'Kombinasi AR 4 tahun',tlo:'TLO',pickup:'Pick Up & Truk'};
+
+  function bandIdx(otr){
+    if(!(otr>0)) return -1;
+    for(var i=0;i<BANDS.length;i++){ if(otr<=BANDS[i]) return i; }
+    return -1;
+  }
+  function rateOf(jenis,otr,tahun){
+    if(!(tahun>=1&&tahun<=5)) return null;
+    if(jenis==='pickup') return tahun<=PICKUP.length ? PICKUP[tahun-1] : null;
+    var b=bandIdx(otr);
+    if(b<0||!RATE[jenis]) return null;
+    var v=RATE[jenis][b][tahun-1];
+    return (v===undefined) ? null : v;
+  }
+  function cicilan(pokok,rateThn,n){
+    var r=rateThn/100/12;
+    if(!r) return pokok/n;
+    return pokok*r/(1-Math.pow(1+r,-n));
+  }
+  function rupiah(n){ return 'Rp'+Math.round(n).toLocaleString('id-ID'); }
+  function esc2(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function baris(label,nilai){ return '<div class="cb-row"><span>'+esc2(label)+'</span><b>'+esc2(nilai)+'</b></div>'; }
+
+  /* ===== Gaya tampilan hasil ===== */
+  var st=document.createElement('style');
+  st.textContent=
+    '#calcBreak{margin-top:12px}'+
+    '.cb-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 2px;font-size:13px;color:#4f6184;border-bottom:1px solid #e1e6f2}'+
+    '.cb-row b{color:#153364;font-weight:750;text-align:right;white-space:nowrap}'+
+    '.cb-total{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;padding:13px 14px;border-radius:15px;background:linear-gradient(135deg,#10336f,#081d48);color:#fff;font-size:13px}'+
+    '.cb-total b{font-size:17px;white-space:nowrap}'+
+    '.cb-note{font-size:12px;color:#7b87a2;margin-top:10px;text-align:center}';
+  document.head.appendChild(st);
+
+  /* ===== Tombol dan panel asuransi (tersembunyi sampai dibuka) ===== */
+  var anchor=$('#calcButton');
+  var opsJenis=Object.keys(JENIS).map(function(k){return '<option value="'+k+'">'+JENIS[k]+'</option>';}).join('');
+  var opsTahun=[1,2,3,4,5].map(function(t){return '<option value="'+t+'">'+t+'</option>';}).join('');
+  var box=document.createElement('div');
+  box.innerHTML=
+    '<button type="button" class="btn soft full" id="asrToggle" style="margin-top:10px">+ Tambah asuransi</button>'+
+    '<div id="asrPanel" hidden style="margin-top:10px;padding:12px;border:1px solid #dfe4f1;border-radius:16px;background:#f9faff">'+
+      '<div class="field"><label>Jenis asuransi</label><select id="asrJenis">'+opsJenis+'</select></div>'+
+      '<div class="grid2">'+
+        '<div class="field"><label>Tahun ke</label><select id="asrTahun">'+opsTahun+'</select></div>'+
+        '<div class="field"><label>Biaya admin (Rp)</label><input id="asrAdmin" inputmode="numeric" placeholder="0"></div>'+
+      '</div>'+
+      '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:#193363"><input type="checkbox" id="asrMasuk"> Dimasukkan ke cicilan (dibiayai)</label>'+
+      '<p class="helper">Jika tidak dibiayai, premi dan biaya admin dibayar di muka.</p>'+
+    '</div>';
+  anchor.insertAdjacentElement('afterend',box);
+
+  var brk=document.createElement('div');
+  brk.id='calcBreak';
+  $('#calcResult').appendChild(brk);
+
+  /* ===== Bunga: diganti ke bunga efektif per tahun ===== */
+  ['#calcTenor','#calcRate'].forEach(function(sel){
+    var el=$(sel), v=el.value, c=el.cloneNode(true);
+    c.value=v;
+    el.parentNode.replaceChild(c,el);
+  });
+  var lbl=Array.prototype.find.call(document.querySelectorAll('.field label'),function(l){return /Bunga flat/.test(l.textContent);});
+  if(lbl) lbl.textContent='Bunga efektif / tahun (%)';
+  $('#calcRate').placeholder='isi dari pembiayaan';
+
+  /* ===== Perhitungan utama: langsung tampil saat harga, DP, dan tenor terisi ===== */
+  function hitungCicilan(){
+    var res=$('#calcResult');
+    var price=parseMoney($('#calcPrice').value);
+    var dp=parseMoney($('#calcDp').value);
+    var tenor=Number($('#calcTenor').value);
+    var rate=parseFloat(String($('#calcRate').value).replace(',','.'))||0;
+    var siap=price>0 && dp<price && tenor>0;
+    if(!siap){
+      res.hidden=true;
+      $('#createFromCalc').hidden=true;
+      $('#shareCalc').hidden=true;
+      return null;
+    }
+    res.hidden=false;
+
+    var aktif=!$('#asrPanel').hidden;
+    var asr=null, admin=0, masuk=false;
+    if(aktif){
+      admin=parseMoney($('#asrAdmin').value);
+      masuk=$('#asrMasuk').checked;
+      var jenis=$('#asrJenis').value;
+      var th=Number($('#asrTahun').value);
+      var r=rateOf(jenis,price,th);
+      if(r!==null) asr={jenis:jenis,tahun:th,rate:r,premi:Math.round(price*r/100)};
+    }
+
+    var pokok=price-dp;
+    var tambahan=(asr?asr.premi:0)+admin;
+    var dibiayai=masuk?tambahan:0;
+    var pembiayaan=pokok+dibiayai;
+    var adaCicilan=rate>0;
+    var bulanan=adaCicilan?cicilan(pembiayaan,rate,tenor):0;
+
+    var mon=$('#monthly');
+    if(adaCicilan){
+      mon.textContent=rupiah(bulanan)+' / bulan';
+      mon.style.fontSize='';
+    }else{
+      mon.textContent='Isi bunga untuk melihat cicilan';
+      mon.style.fontSize='15px';
+    }
+
+    var html='';
+    if(aktif&&asr) html+=baris('Premi '+JENIS[asr.jenis]+' tahun ke-'+asr.tahun,rupiah(asr.premi));
+    if(aktif&&admin) html+=baris('Biaya admin',rupiah(admin));
+    if(aktif&&tambahan>0) html+=baris('Asuransi & admin',masuk?'Dicicil':'Dibayar di muka');
+
+    var total=0, dimuka=dp+(masuk?0:tambahan);
+    if(adaCicilan){
+      var totalCicilan=bulanan*tenor;
+      total=dimuka+totalCicilan;
+      html+=baris('Total cicilan '+tenor+' bulan',rupiah(totalCicilan));
+      html+=baris('Bayar di muka (DP'+(masuk||!tambahan?'':' + asuransi')+')',rupiah(dimuka));
+      html+='<div class="cb-total"><span>Total keseluruhan</span><b>'+esc2(rupiah(total))+'</b></div>';
+    }else{
+      html+='<div class="cb-note">Isi bunga efektif untuk melihat cicilan dan total keseluruhan.</div>';
+    }
+    brk.innerHTML=html;
+
+    $('#createFromCalc').hidden=!adaCicilan;
+    $('#shareCalc').hidden=!adaCicilan;
+    if(!adaCicilan) return null;
+    return {price:price,dp:dp,tenor:tenor,rate:rate,monthly:bulanan,asuransi:asr,admin:admin,masuk:masuk,pembiayaan:pembiayaan,total:total};
+  }
+  calc=hitungCicilan;
+
+  /* ===== Event ===== */
+  $('#asrToggle').onclick=function(){
+    var p=$('#asrPanel');
+    p.hidden=!p.hidden;
+    this.textContent=p.hidden?'+ Tambah asuransi':'− Hapus asuransi';
+    hitungCicilan();
+  };
+  ['#asrJenis','#asrTahun','#asrMasuk'].forEach(function(s){
+    $(s).addEventListener('change',function(){hitungCicilan();});
+  });
+  $('#asrAdmin').addEventListener('input',function(e){
+    var raw=e.target.value.replace(/\D/g,'');
+    e.target.value=raw?Number(raw).toLocaleString('id-ID'):'';
+    hitungCicilan();
+  });
+  $('#calcTenor').addEventListener('change',function(){hitungCicilan();});
+  $('#calcRate').addEventListener('input',function(){hitungCicilan();});
+
+  $('#shareCalc').onclick=function(){
+    var s=hitungCicilan();
+    if(!s) return;
+    var t=['Halo, ini simulasi cicilan dari '+(profile.name||'sales')+':',''];
+    t.push('Harga mobil: '+rupiah(s.price));
+    t.push('Uang muka: '+rupiah(s.dp));
+    t.push('Tenor: '+s.tenor+' bulan');
+    t.push('Bunga efektif: '+s.rate+'%/tahun');
+    t.push('Perkiraan cicilan: '+rupiah(s.monthly)+'/bulan');
+    if(s.asuransi) t.push('Asuransi '+JENIS[s.asuransi.jenis]+' (tahun ke-'+s.asuransi.tahun+'): '+rupiah(s.asuransi.premi));
+    if(s.asuransi&&s.admin) t.push('Biaya admin: '+rupiah(s.admin));
+    t.push('Total keseluruhan: '+rupiah(s.total));
+    t.push('','Ini perkiraan saja, angka final mengikuti pihak pembiayaan.','Hubungi saya di WA '+(profile.wa||'[nomor sales]')+'.');
+    window.open('https://wa.me/?text='+encodeURIComponent(t.join('\n')),'_blank','noopener');
+  };
+
+  hitungCicilan();
+})();
+</script>
+</body></html>
